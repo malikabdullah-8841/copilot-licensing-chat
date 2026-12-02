@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Copilot Studio Licensing Chat</title>
+  <style>
+    :root { --bg:#f6f7f9; --panel:#fff; --ink:#1b1f24; --mute:#667085; --line:#e4e7ec; --accent:#2557d6; --user:#eef3ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+    header { padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; }
+    header h1 { font-size:16px; margin:0; }
+    header .meta { margin-left:auto; color:var(--mute); font-size:12px; }
+    main { max-width:860px; margin:0 auto; padding:20px 16px 140px; }
+    .msg { padding:12px 14px; border-radius:10px; margin:10px 0; background:var(--panel); border:1px solid var(--line); white-space:pre-wrap; }
+    .msg.user { background:var(--user); border-color:#d6e2ff; }
+    .msg .role { font-size:12px; font-weight:600; color:var(--mute); margin-bottom:4px; }
+    .sources { margin-top:8px; font-size:12px; color:var(--mute); }
+    .sources summary { cursor:pointer; }
+    .sources li { margin:4px 0; }
+    form { position:fixed; left:0; right:0; bottom:0; background:var(--panel); border-top:1px solid var(--line); padding:12px 16px; }
+    form .row { max-width:860px; margin:0 auto; display:flex; gap:8px; }
+    textarea { flex:1; resize:none; height:56px; padding:10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+    button { padding:0 18px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+    button.secondary { background:#fff; color:var(--ink); border:1px solid var(--line); }
+    button:disabled { opacity:.6; cursor:wait; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Microsoft Copilot Studio Licensing Guide · RAG chat</h1>
+    <span class="meta">Session: <code id="session">new</code></span>
+  </header>
+  <main id="log"></main>
+  <form id="form">
+    <div class="row">
+      <textarea id="input" placeholder="Ask about Copilot Studio licensing… (Enter to send, Shift+Enter for a new line)" required></textarea>
+      <button id="send" type="submit">Send</button>
+      <button id="reset" type="button" class="secondary" title="Start a new conversation">New chat</button>
+    </div>
+  </form>
+  <script>
+    const log = document.getElementById('log');
+    const input = document.getElementById('input');
+    const send = document.getElementById('send');
+    const sessionLabel = document.getElementById('session');
+    let sessionId = null;
+
+    function add(role, text, sources) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + role;
+      const label = document.createElement('div');
+      label.className = 'role';
+      label.textContent = role === 'user' ? 'You' : 'Assistant';
+      const body = document.createElement('div');
+      body.textContent = text;
+      div.append(label, body);
+      if (sources && sources.length) {
+        const details = document.createElement('details');
+        details.className = 'sources';
+        const summary = document.createElement('summary');
+        summary.textContent = `Retrieved passages (${sources.length})`;
+        const list = document.createElement('ul');
+        for (const s of sources) {
+          const li = document.createElement('li');
+          li.textContent = `p. ${s.page} · score ${s.score} · ${s.excerpt}`;
+          list.append(li);
+        }
+        details.append(summary, list);
+        div.append(details);
+      }
+      log.append(div);
+      div.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+
+    async function ask(message) {
+      add('user', message);
+      send.disabled = true;
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId, message })
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || body.detail || body.title || `HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        sessionId = data.sessionId;
+        sessionLabel.textContent = sessionId;
+        add('assistant', data.answer, data.sources);
+      } catch (err) {
+        add('assistant', 'Error: ' + err.message);
+      } finally {
+        send.disabled = false;
+        input.focus();
+      }
+    }
+
+    document.getElementById('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      ask(text);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('form').requestSubmit(); }
+    });
+    document.getElementById('reset').addEventListener('click', () => {
+      sessionId = null; sessionLabel.textContent = 'new'; log.innerHTML = ''; input.focus();
+    });
+  </script>
+</body>
+</html>
